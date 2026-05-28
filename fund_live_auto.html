@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>基金实时估值 · 可编辑</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #0d0f1a;
+    color: #dde0ec;
+    min-height: 100vh;
+    padding: 16px 12px 40px;
+  }
+
+  /* HEADER */
+  .header { text-align: center; padding: 24px 0 14px; }
+  .header h1 {
+    font-size: 1.65rem; font-weight: 800; letter-spacing: 1px;
+    background: linear-gradient(120deg, #00e5ff, #00aaff);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .live-dot {
+    display: inline-block; width: 9px; height: 9px;
+    border-radius: 50%; background: #00ff88;
+    box-shadow: 0 0 8px #00ff88; margin-right: 6px;
+    animation: pulse 1.5s infinite;
+  }
+  .live-dot.off { background: #555; box-shadow: none; animation: none; }
+  @keyframes pulse {
+    0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(.8)}
+  }
+  .meta {
+    margin-top: 10px; font-size: 0.77rem;
+    display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;
+  }
+  .meta span {
+    padding: 3px 12px; background: #141728;
+    border: 1px solid #1e2240; border-radius: 20px; color: #778;
+  }
+  .meta .live-tag { border-color: #1a5530; background: #0a2018; color: #00ff88; }
+
+  /* 操作栏 */
+  .toolbar {
+    max-width: 900px; margin: 14px auto 0;
+    display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;
+  }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 20px; border-radius: 8px; border: 1px solid #1e2240;
+    background: #141728; color: #aabbcc; font-size: 0.82rem;
+    cursor: pointer; transition: all .2s; font-weight: 600;
+    text-decoration: none;
+  }
+  .btn:hover { background: #1e2540; border-color: #2a3860; color: #ddeeff; }
+  .btn-primary { background: #0a2540; border-color: #1a4070; color: #44aaff; }
+  .btn-primary:hover { background: #0e3060; border-color: #2266aa; color: #66ccff; }
+  .btn-danger { background: #2a1015; border-color: #4a2030; color: #ff6688; }
+  .btn-danger:hover { background: #3a1520; border-color: #6a3050; color: #ff88aa; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  #fetch-status { font-size: .75rem; color: #556; align-self: center; }
+
+  /* 统计卡片 */
+  .summary {
+    display: flex; gap: 12px; max-width: 900px;
+    margin: 18px auto 18px; justify-content: center; flex-wrap: wrap;
+  }
+  .s-card {
+    flex:1; min-width:110px; max-width:155px;
+    background:#13162a; border:1px solid #1e2240;
+    border-radius:14px; padding:13px 14px; text-align:center;
+  }
+  .s-card .lbl { font-size:.68rem; color:#556; margin-bottom:5px; }
+  .s-card .val { font-size:1.35rem; font-weight:800; }
+  #stat-up .val   { color:#ff4040; }
+  #stat-dn .val   { color:#00cc88; }
+  #stat-hi .val   { color:#ffaa20; }
+  #stat-lo .val   { color:#44aaff; }
+  #stat-avg .val  { color:#bb88ff; }
+
+  /* 柱状图 */
+  .section {
+    max-width:900px; margin:0 auto 18px;
+    background:#13162a; border:1px solid #1e2240;
+    border-radius:16px; padding:18px 20px;
+  }
+  .section-title {
+    font-size:.87rem; font-weight:700; color:#bbb;
+    margin-bottom:16px; padding-left:12px;
+    border-left:3px solid #00aaff;
+  }
+  .bar-row { display:flex; align-items:center; gap:10px; margin-bottom:8px; font-size:.77rem; }
+  .bar-name { width:180px; flex-shrink:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:#ccc; }
+  .bar-name .code { color:#5577dd; margin-right:5px; font-family:monospace; }
+  .bar-track { flex:1; height:21px; background:#0a0c18; border-radius:5px; overflow:hidden; }
+  .bar-fill { height:100%; border-radius:5px; transition:width .6s ease; }
+  .bar-fill.up { background:linear-gradient(90deg,#8b0000,#ff3333); }
+  .bar-fill.dn { background:linear-gradient(90deg,#004d33,#00cc88); }
+  .bar-pct { width:70px; flex-shrink:0; text-align:right; font-weight:700; font-size:.8rem; font-family:monospace; }
+  .up { color:#ff4040; }
+  .dn { color:#00cc88; }
+
+  /* 表格 */
+  .tbl-wrap {
+    max-width:900px; margin:0 auto 28px;
+    background:#13162a; border:1px solid #1e2240;
+    border-radius:16px; overflow:hidden;
+  }
+  .tbl-head {
+    padding:13px 20px; font-size:.87rem; font-weight:700; color:#bbb;
+    background:#161930; border-bottom:1px solid #1e2240;
+    border-left:3px solid #00aaff;
+    display:flex; align-items:center; justify-content:space-between;
+  }
+  .tbl-head .right { font-size:.72rem; color:#445; }
+  table { width:100%; border-collapse:collapse; }
+  thead th { padding:9px 14px; font-size:.71rem; color:#556; font-weight:600; text-align:left; background:#0f1120; border-bottom:1px solid #181b2e; }
+  th.sortable { cursor:pointer; user-select:none; transition:color .2s; }
+  th.sortable:hover { color:#aabbcc; }
+  th.sortable .sort-arrow { display:inline-block; width:14px; text-align:center; font-size:.65rem; margin-left:2px; opacity:.4; }
+  th.sortable.active .sort-arrow { opacity:1; color:#00aaff; }
+  th.sortable.active { color:#00aaff; }
+  td { padding:11px 14px; font-size:.83rem; border-bottom:1px solid #161930; vertical-align:middle; }
+  tr:last-child td { border-bottom:none; }
+  tr:hover td { background:rgba(255,255,255,.025); }
+  .chip { font-family:monospace; font-size:.78rem; color:#6699ee; background:#171e38; padding:2px 8px; border-radius:4px; border:1px solid #1e2a50; }
+  .num { font-family:monospace; color:#99aacc; }
+  .chg-up { color:#ff4040; font-weight:700; font-family:monospace; }
+  .chg-dn { color:#00cc88; font-weight:700; font-family:monospace; }
+  .time-badge { font-size:.7rem; color:#556; background:#0f1120; padding:2px 7px; border-radius:4px; font-family:monospace; }
+  .live-badge { display:inline-block; font-size:.63rem; padding:1px 7px; border-radius:4px; background:#0a2018; border:1px solid #1a5530; color:#00ff88; margin-left:6px; vertical-align:middle; }
+  .del-btn {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:22px; height:22px; border-radius:4px;
+    background:#2a1015; border:1px solid #4a2030; color:#ff6688;
+    font-size:.7rem; cursor:pointer; transition:all .2s;
+    margin-left:6px; vertical-align:middle;
+  }
+  .del-btn:hover { background:#4a1525; color:#ff99bb; }
+
+  .err-row td { color:#886; }
+
+  /* loading */
+  .loading-mask {
+    position:fixed; inset:0; background:rgba(10,12,22,.85);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    z-index:999; gap:16px;
+  }
+  .loading-mask.hidden { display:none; }
+  .spinner {
+    width:40px; height:40px; border:3px solid #1e2240;
+    border-top-color:#00aaff; border-radius:50%;
+    animation:spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .loading-text { color:#778; font-size:.85rem; }
+
+  /* ========== 编辑弹窗 ========== */
+  .modal-overlay {
+    position:fixed; inset:0; background:rgba(5,7,18,.8);
+    display:flex; align-items:center; justify-content:center;
+    z-index:1000;
+  }
+  .modal-overlay.hidden { display:none; }
+  .modal {
+    background:#151830; border:1px solid #252850;
+    border-radius:16px; padding:28px; width:440px; max-width:94vw;
+    box-shadow:0 20px 60px rgba(0,0,0,.5);
+  }
+  .modal h2 {
+    font-size:1.05rem; font-weight:700; color:#dde;
+    margin-bottom:18px; padding-left:12px;
+    border-left:3px solid #00aaff;
+  }
+  .modal label { font-size:.78rem; color:#778; display:block; margin-bottom:6px; }
+  .modal input[type="text"] {
+    width:100%; padding:10px 14px; background:#0d0f1a;
+    border:1px solid #252850; border-radius:8px;
+    color:#dde0ec; font-size:.9rem; font-family:monospace;
+    outline:none; transition:border-color .2s;
+  }
+  .modal input:focus { border-color:#00aaff; }
+  .modal .hint { font-size:.72rem; color:#445; margin-top:6px; }
+  .modal .actions {
+    display:flex; gap:10px; justify-content:flex-end; margin-top:22px;
+  }
+  .modal .err-msg { color:#ff6688; font-size:.78rem; margin-top:8px; min-height:1.2em; }
+
+  /* 基金列表编辑区 */
+  .edit-panel {
+    max-width:900px; margin:0 auto 18px;
+    background:#13162a; border:1px solid #1e2240;
+    border-radius:16px; padding:18px 20px;
+    display:none;
+  }
+  .edit-panel.show { display:block; }
+  .edit-panel-title {
+    font-size:.87rem; font-weight:700; color:#bbb;
+    margin-bottom:14px; padding-left:12px;
+    border-left:3px solid #ffaa20;
+  }
+  .fund-list-edit {
+    display:flex; flex-wrap:wrap; gap:8px;
+  }
+  .fund-chip {
+    display:inline-flex; align-items:center; gap:6px;
+    padding:6px 12px; background:#1a1e38; border:1px solid #252850;
+    border-radius:8px; font-size:.8rem; color:#bbc;
+  }
+  .fund-chip .chip-code { font-family:monospace; color:#6699ee; }
+  .fund-chip .chip-name { color:#99aacc; max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .fund-chip .chip-del {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:18px; height:18px; border-radius:4px;
+    background:#2a1015; color:#ff6688; font-size:.7rem;
+    cursor:pointer; border:none; transition:all .15s;
+  }
+  .fund-chip .chip-del:hover { background:#4a1525; color:#ff99bb; }
+  .add-row {
+    margin-top:14px; display:flex; gap:8px; align-items:center;
+  }
+  .add-row input {
+    padding:8px 12px; background:#0d0f1a; border:1px solid #252850;
+    border-radius:8px; color:#dde0ec; font-size:.85rem;
+    font-family:monospace; outline:none; width:120px;
+  }
+  .add-row input:focus { border-color:#00aaff; }
+  .add-row .add-hint { font-size:.72rem; color:#445; }
+
+  .notice { max-width:900px; margin:0 auto 16px; background:#141820; border:1px solid #1e2235; border-radius:10px; padding:10px 16px; font-size:.76rem; color:#667; line-height:1.6; }
+  .notice strong { color:#aab; }
+  .footer { text-align:center; color:#334; font-size:.7rem; }
+</style>
+</head>
+<body>
+
+<div class="loading-mask hidden" id="loading">
+  <div class="spinner"></div>
+  <div class="loading-text">正在拉取实时估值…</div>
+</div>
+
+<!-- 添加基金弹窗 -->
+<div class="modal-overlay hidden" id="modal-add">
+  <div class="modal">
+    <h2>➕ 添加基金</h2>
+    <label for="add-code">基金代码</label>
+    <input type="text" id="add-code" placeholder="例如 005827" maxlength="6" autocomplete="off">
+    <div class="hint">输入 6 位基金代码，名称将自动获取</div>
+    <div class="err-msg" id="add-err"></div>
+    <div class="actions">
+      <button class="btn" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="confirmAdd()">添加</button>
+    </div>
+  </div>
+</div>
+
+<!-- 删除确认弹窗 -->
+<div class="modal-overlay hidden" id="modal-del">
+  <div class="modal">
+    <h2>🗑 删除基金</h2>
+    <p style="color:#aab;font-size:.88rem;" id="del-msg">确定删除该基金？</p>
+    <div class="actions">
+      <button class="btn" onclick="closeModal()">取消</button>
+      <button class="btn btn-danger" onclick="confirmDel()">删除</button>
+    </div>
+  </div>
+</div>
+
+<div class="header">
+  <h1><span class="live-dot" id="live-dot"></span>基金实时估值</h1>
+  <div class="meta">
+    <span id="meta-date">📅 —</span>
+    <span id="meta-time">🕙 —</span>
+    <span id="meta-count">📊 共 0 只</span>
+    <span class="live-tag">● 实时行情</span>
+  </div>
+</div>
+
+<!-- 操作栏 -->
+<div class="toolbar">
+  <button class="btn btn-primary" id="btn-refresh" onclick="doFetch()">
+    🔄 刷新数据
+  </button>
+  <button class="btn" id="btn-edit" onclick="toggleEdit()">
+    ✏️ 编辑基金
+  </button>
+  <span id="fetch-status"></span>
+</div>
+
+<!-- 编辑面板 -->
+<div class="edit-panel" id="edit-panel">
+  <div class="edit-panel-title">📋 基金列表管理</div>
+  <div class="fund-list-edit" id="fund-list-edit"></div>
+  <div class="add-row">
+    <input type="text" id="quick-add-code" placeholder="输入代码" maxlength="6">
+    <button class="btn btn-primary" style="padding:8px 14px;" onclick="quickAdd()">➕ 添加</button>
+    <span class="add-hint">输入6位代码后回车或点添加</span>
+  </div>
+</div>
+
+<!-- 统计 -->
+<div class="summary">
+  <div class="s-card" id="stat-up"><div class="lbl">📈 上涨</div><div class="val">—</div></div>
+  <div class="s-card" id="stat-dn"><div class="lbl">📉 下跌</div><div class="val">—</div></div>
+  <div class="s-card" id="stat-hi"><div class="lbl">🚀 最高涨幅</div><div class="val">—</div></div>
+  <div class="s-card" id="stat-lo"><div class="lbl">⬇️ 最低</div><div class="val">—</div></div>
+  <div class="s-card" id="stat-avg"><div class="lbl">⚖️ 平均</div><div class="val">—</div></div>
+</div>
+
+<div class="section">
+  <div class="section-title">📊 实时估算涨跌幅排行</div>
+  <div id="bar-chart"></div>
+</div>
+
+<div class="tbl-wrap">
+  <div class="tbl-head">
+    基金实时估值明细 <span class="live-badge" id="live-badge">● LIVE</span>
+    <span class="right" id="tbl-update-time">最后更新：—</span>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th class="sortable" data-sort="code">基金代码 <span class="sort-arrow">⇅</span></th>
+        <th class="sortable" data-sort="name">基金名称 <span class="sort-arrow">⇅</span></th>
+        <th>实时估值</th>
+        <th>昨日净值</th>
+        <th class="sortable active" data-sort="rate">估算涨跌幅 <span class="sort-arrow">▼</span></th>
+        <th>估值时间</th>
+        <th style="width:40px;"></th>
+      </tr>
+    </thead>
+    <tbody id="tbl-body"></tbody>
+  </table>
+</div>
+
+<div class="notice">
+  <strong>⚠️ 说明：</strong>数据来源天天基金实时估值接口。开放式基金估值基于持仓股票实时价格推算，
+  <strong>最终净值以当日 15:00 后官方公布为准</strong>，估算误差通常 ±0.5%。
+  交易时段（09:30—15:00）数据有效。基金列表自动保存至浏览器本地。
+</div>
+<div class="footer">数据来源：天天基金 · 仅供参考，不构成投资建议</div>
+
+<script>
+// ===================== 基金列表管理（localStorage）=====================
+const STORAGE_KEY = 'fund_watch_list';
+const DEFAULT_FUNDS = [
+  { code:'006195', name:'国金量化多因子股票A' },
+  { code:'017102', name:'大摩数字经济混合A' },
+  { code:'001322', name:'东吴新趋势价值线混合' },
+  { code:'165531', name:'中信保诚多策略混合(LOF)A' },
+  { code:'090013', name:'大成竞争优势混合A' },
+  { code:'000628', name:'大成高鑫股票A' },
+  { code:'000979', name:'景顺长城沪港深精选股票A' },
+  { code:'010761', name:'华商甄选回报混合A' },
+  { code:'004815', name:'中欧红利优享混合C' },
+  { code:'002833', name:'华夏新锦绣混合A' },
+  { code:'001917', name:'招商量化精选股票A' },
+  { code:'013360', name:'华夏磐泰混合C' },
+  { code:'011452', name:'华泰柏瑞质量成长C' },
+  { code:'000390', name:'华商优势行业混合A' },
+];
+
+function loadFunds() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch(e) {}
+  return [...DEFAULT_FUNDS];
+}
+function saveFunds(list) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+}
+let FUNDS = loadFunds();
+
+// ===================== JSONP 获取基金数据（串行）=====================
+function fetchFund(code) {
+  return new Promise((resolve) => {
+    const script = document.createElement('script');
+    let done = false;
+    function finish(ok, data) {
+      if (done) return;
+      done = true;
+      window.jsonpgz = undefined;
+      try { document.head.removeChild(script); } catch(e){}
+      resolve({ ok, data });
+    }
+    window.jsonpgz = function(d) { finish(true, d); };
+    script.onerror = () => finish(false, null);
+    setTimeout(() => finish(false, null), 10000);
+    script.src = `https://fundgz.1234567.com.cn/js/${code}.js?v=${Date.now()}`;
+    document.head.appendChild(script);
+  });
+}
+
+async function fetchAll() {
+  const results = [];
+  const loadText = document.querySelector('.loading-text');
+  for (let i = 0; i < FUNDS.length; i++) {
+    const f = FUNDS[i];
+    if (loadText) loadText.textContent = `正在拉取 ${i+1}/${FUNDS.length}：${f.name || f.code}…`;
+    const r = await fetchFund(f.code);
+    // 如果接口返回了名称，更新本地列表
+    if (r.ok && r.data && r.data.name && (!f.name || f.name === f.code)) {
+      f.name = r.data.name;
+    }
+    results.push({ ...f, ...r });
+  }
+  // 保存可能更新的名称
+  saveFunds(FUNDS);
+  return results;
+}
+
+// ===================== 渲染 =====================
+let lastResults = [];
+
+// 排序状态：默认按估算涨跌幅降序
+let sortBy = 'rate';    // 'code' | 'name' | 'rate'
+let sortAsc = false;    // false=降序(高→低), true=升序
+
+function doSort(field) {
+  if (sortBy === field) {
+    sortAsc = !sortAsc;  // 同字段切换升降序
+  } else {
+    sortBy = field;
+    sortAsc = (field === 'rate') ? false : true;  // 涨跌幅默认降序，其他默认升序
+  }
+  // 更新表头箭头
+  document.querySelectorAll('th.sortable').forEach(th => {
+    th.classList.remove('active');
+    const arrow = th.querySelector('.sort-arrow');
+    if (arrow) arrow.textContent = '⇅';
+  });
+  const activeTh = document.querySelector(`th.sortable[data-sort="${sortBy}"]`);
+  if (activeTh) {
+    activeTh.classList.add('active');
+    const arrow = activeTh.querySelector('.sort-arrow');
+    if (arrow) arrow.textContent = sortAsc ? '▲' : '▼';
+  }
+  // 重新渲染表格
+  renderTable(lastResults);
+}
+
+function sortResults(results) {
+  return [...results].sort((a, b) => {
+    let va, vb;
+    if (sortBy === 'code') {
+      va = (a.ok && a.data ? (a.data.fundcode || a.code) : a.code) || '';
+      vb = (b.ok && b.data ? (b.data.fundcode || b.code) : b.code) || '';
+    } else if (sortBy === 'name') {
+      va = (a.ok && a.data && a.data.name ? a.data.name : (a.name || a.code)) || '';
+      vb = (b.ok && b.data && b.data.name ? b.data.name : (b.name || b.code)) || '';
+    } else { // rate
+      va = a.ok && a.data ? parseFloat(a.data.gszzl || 0) : -Infinity;
+      vb = b.ok && b.data ? parseFloat(b.data.gszzl || 0) : -Infinity;
+      // 失败项沉底
+      if (va === -Infinity && vb === -Infinity) return 0;
+      if (va === -Infinity) return 1;
+      if (vb === -Infinity) return -1;
+    }
+    if (typeof va === 'string') {
+      const cmp = va.localeCompare(vb, 'zh-CN');
+      return sortAsc ? cmp : -cmp;
+    }
+    return sortAsc ? va - vb : vb - va;
+  });
+}
+
+// 只更新表格部分（不重建柱图等，保持排序独立）
+function renderTable(results) {
+  const sorted = sortResults(results);
+  const tbody = document.getElementById('tbl-body');
+  tbody.innerHTML = '';
+  sorted.forEach(r => {
+    const displayName = r.ok && r.data && r.data.name ? r.data.name : (r.name || r.code);
+    if (r.ok && r.data) {
+      const d = r.data;
+      const rate = parseFloat(d.gszzl||0);
+      const up = rate >= 0;
+      const sign = up ? '+' : '';
+      const arrow = up ? '▲' : '▼';
+      tbody.innerHTML += `
+        <tr>
+          <td><span class="chip">${d.fundcode||r.code}</span></td>
+          <td>${displayName}</td>
+          <td><span class="num">${d.gsz||'—'}</span></td>
+          <td><span class="num">${d.dwjz||'—'}</span></td>
+          <td><span class="${up?'chg-up':'chg-dn'}">${arrow} ${sign}${rate.toFixed(2)}%</span></td>
+          <td><span class="time-badge">${(d.gztime||'—').replace(/^\d{4}-\d{2}-\d{2} /,'')}</span></td>
+          <td><button class="del-btn" onclick="askDel('${r.code}','${displayName.replace(/'/g,"\\'")}')">✕</button></td>
+        </tr>`;
+    } else {
+      tbody.innerHTML += `
+        <tr class="err-row">
+          <td><span class="chip">${r.code}</span></td>
+          <td>${displayName}</td>
+          <td colspan="4" style="color:#556;font-size:.78rem;">⚠ 数据获取失败（非交易时段或网络问题）</td>
+          <td><button class="del-btn" onclick="askDel('${r.code}','${displayName.replace(/'/g,"\\'")}')">✕</button></td>
+        </tr>`;
+    }
+  });
+}
+
+function render(results) {
+  lastResults = results;
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString('zh-CN', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+  const dateStr = now.toLocaleDateString('zh-CN');
+
+  document.getElementById('meta-date').textContent = '📅 ' + dateStr;
+  document.getElementById('meta-time').textContent = '🕙 更新于 ' + timeStr;
+  document.getElementById('meta-count').textContent = '📊 共 ' + FUNDS.length + ' 只';
+  document.getElementById('tbl-update-time').textContent = '最后更新：' + timeStr;
+
+  // 检查是否有实时数据
+  const hasLive = results.some(r => r.ok && r.data && r.data.gztime);
+  document.getElementById('live-dot').className = hasLive ? 'live-dot' : 'live-dot off';
+  document.getElementById('live-badge').textContent = hasLive ? '● LIVE' : '● 收盘';
+  document.getElementById('live-badge').style.color = hasLive ? '#00ff88' : '#666';
+
+  // 统计
+  const valid = results.filter(r => r.ok && r.data && r.data.gszzl !== undefined);
+  const rates = valid.map(r => parseFloat(r.data.gszzl));
+  const ups = rates.filter(x => x > 0).length;
+  const dns = rates.filter(x => x < 0).length;
+  const hi = rates.length ? Math.max(...rates) : 0;
+  const lo = rates.length ? Math.min(...rates) : 0;
+  const avg = rates.length ? (rates.reduce((a,b)=>a+b,0)/rates.length) : 0;
+
+  document.querySelector('#stat-up .val').textContent = ups + ' 只';
+  document.querySelector('#stat-dn .val').textContent = dns + ' 只';
+  document.querySelector('#stat-hi .val').textContent = (hi>=0?'+':'') + hi.toFixed(2) + '%';
+  document.querySelector('#stat-lo .val').textContent = (lo>=0?'+':'') + lo.toFixed(2) + '%';
+  document.querySelector('#stat-avg .val').textContent = (avg>=0?'+':'') + avg.toFixed(2) + '%';
+
+  // 柱图（按涨幅排序）
+  const sorted = [...results].sort((a, b) => {
+    const ra = a.ok && a.data ? parseFloat(a.data.gszzl||0) : -999;
+    const rb = b.ok && b.data ? parseFloat(b.data.gszzl||0) : -999;
+    return rb - ra;
+  });
+  const maxAbs = Math.max(...sorted.map(r => r.ok && r.data ? Math.abs(parseFloat(r.data.gszzl||0)) : 0), 0.01);
+
+  const barEl = document.getElementById('bar-chart');
+  barEl.innerHTML = '';
+  sorted.forEach(r => {
+    const rate = r.ok && r.data ? parseFloat(r.data.gszzl||0) : null;
+    const pct = rate !== null ? Math.abs(rate)/maxAbs*100 : 0;
+    const cls = rate === null ? '' : (rate >= 0 ? 'up' : 'dn');
+    const sign = rate !== null && rate >= 0 ? '+' : '';
+    const rateStr = rate !== null ? sign + rate.toFixed(2) + '%' : 'N/A';
+    const displayName = r.ok && r.data && r.data.name ? r.data.name : (r.name || r.code);
+    barEl.innerHTML += `
+      <div class="bar-row">
+        <div class="bar-name"><span class="code">${r.code}</span>${displayName}</div>
+        <div class="bar-track"><div class="bar-fill ${cls}" style="width:${pct}%"></div></div>
+        <div class="bar-pct ${cls}">${rateStr}</div>
+      </div>`;
+  });
+
+  // 表格（排序后）
+  renderTable(results);
+
+  // 更新编辑面板
+  renderEditPanel();
+}
+
+// ===================== 编辑面板 =====================
+let editOpen = false;
+
+function toggleEdit() {
+  editOpen = !editOpen;
+  document.getElementById('edit-panel').className = editOpen ? 'edit-panel show' : 'edit-panel';
+  document.getElementById('btn-edit').textContent = editOpen ? '✅ 完成编辑' : '✏️ 编辑基金';
+  if (editOpen) renderEditPanel();
+}
+
+function renderEditPanel() {
+  const el = document.getElementById('fund-list-edit');
+  el.innerHTML = '';
+  FUNDS.forEach((f, i) => {
+    el.innerHTML += `
+      <div class="fund-chip">
+        <span class="chip-code">${f.code}</span>
+        <span class="chip-name">${f.name || '未知'}</span>
+        <button class="chip-del" onclick="askDel('${f.code}','${(f.name||'').replace(/'/g,"\\'")}')">✕</button>
+      </div>`;
+  });
+}
+
+// ===================== 添加基金 =====================
+function quickAdd() {
+  const input = document.getElementById('quick-add-code');
+  const code = input.value.trim();
+  if (!code) return;
+  doAddFund(code);
+  input.value = '';
+}
+
+// 回车触发
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('quick-add-code').addEventListener('keydown', e => {
+    if (e.key === 'Enter') quickAdd();
+  });
+  document.getElementById('add-code') && document.getElementById('add-code').addEventListener('keydown', e => {
+    if (e.key === 'Enter') confirmAdd();
+  });
+  // 表头排序点击
+  document.querySelectorAll('th.sortable').forEach(th => {
+    th.addEventListener('click', () => doSort(th.dataset.sort));
+  });
+});
+
+async function doAddFund(code) {
+  if (!/^\d{6}$/.test(code)) {
+    setStatus('❌ 请输入6位数字基金代码');
+    return;
+  }
+  if (FUNDS.find(f => f.code === code)) {
+    setStatus('⚠️ 基金 ' + code + ' 已在列表中');
+    return;
+  }
+  // 先通过 JSONP 获取基金名称
+  setStatus('正在获取基金 ' + code + ' 信息…');
+  const r = await fetchFund(code);
+  let name = code;
+  if (r.ok && r.data && r.data.name) {
+    name = r.data.name;
+  }
+  FUNDS.push({ code, name });
+  saveFunds(FUNDS);
+  renderEditPanel();
+  setStatus('✅ 已添加：' + name + '（' + code + '）');
+  // 自动刷新数据
+  doFetch();
+}
+
+// ===================== 删除基金 =====================
+let pendingDelCode = null;
+
+function askDel(code, name) {
+  pendingDelCode = code;
+  document.getElementById('del-msg').textContent = `确定删除「${name}」（${code}）？`;
+  document.getElementById('modal-del').className = 'modal-overlay';
+}
+
+function confirmDel() {
+  if (!pendingDelCode) return;
+  FUNDS = FUNDS.filter(f => f.code !== pendingDelCode);
+  saveFunds(FUNDS);
+  closeModal();
+  // 重新渲染
+  const filtered = lastResults.filter(r => r.code !== pendingDelCode);
+  render(filtered);
+  setStatus('✅ 已删除：' + pendingDelCode);
+}
+
+// ===================== 弹窗控制 =====================
+function closeModal() {
+  document.getElementById('modal-add').className = 'modal-overlay hidden';
+  document.getElementById('modal-del').className = 'modal-overlay hidden';
+  pendingDelCode = null;
+}
+
+// ===================== 状态提示 =====================
+function setStatus(msg) {
+  document.getElementById('fetch-status').textContent = msg;
+  if (msg) setTimeout(() => {
+    const el = document.getElementById('fetch-status');
+    if (el.textContent === msg) el.textContent = '';
+  }, 5000);
+}
+
+// ===================== 手动刷新 =====================
+let fetching = false;
+
+async function doFetch() {
+  if (fetching) return;
+  fetching = true;
+  const btn = document.getElementById('btn-refresh');
+  btn.disabled = true;
+  btn.textContent = '⏳ 获取中…';
+  document.getElementById('loading').className = 'loading-mask';
+  try {
+    const results = await fetchAll();
+    render(results);
+    setStatus('✅ 数据已更新 ' + new Date().toLocaleTimeString('zh-CN'));
+  } catch(e) {
+    console.error(e);
+    setStatus('❌ 获取失败：' + e.message);
+  }
+  document.getElementById('loading').className = 'loading-mask hidden';
+  btn.disabled = false;
+  btn.textContent = '🔄 刷新数据';
+  fetching = false;
+}
+
+// ===================== 启动 =====================
+doFetch();
+</script>
+</body>
+</html>
